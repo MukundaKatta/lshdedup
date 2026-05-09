@@ -1,0 +1,31 @@
+[workspace]
+members = ["crates/lshdedup-core", "crates/lshdedup-py"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+authors = ["Mukunda Katta"]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.75"
+repository = "https://github.com/MukundaKatta/lshdedup"
+homepage = "https://github.com/MukundaKatta/lshdedup"
+documentation = "https://docs.rs/lshdedup-core"
+readme = "README.md"
+keywords = ["minhash", "lsh", "dedup", "rag", "similarity"]
+categories = ["algorithms", "science"]
+
+[workspace.dependencies]
+# Fast, non-cryptographic 64-bit hash. AHash is well-distributed and
+# stable enough for the (a*h + b) MinHash trick we use. Crypto-strength
+# hashing (blake3) is ~10x slower for no extra benefit on shingles.
+ahash = "0.8"
+# RNG for the (a, b) MinHash hash family. Seed is part of the public
+# config so signatures are reproducible.
+rand = { version = "0.9", features = ["std_rng"] }
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

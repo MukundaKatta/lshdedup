@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-05-10
+
+### Added
+- `Index::save(path)` / `Index::load(path)` for JSON persistence.
+  Stores `cfg`, the hash family `(a, b)`, and per-doc signatures. The
+  runtime band-hash map is rebuilt on load. Signatures round-trip
+  identically because seed and hash family are preserved.
+
 ## [0.1.0] - 2026-05-09
 
 ### Added
@@ -21,5 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python package `lshdedup` with PyO3 bindings.
 - abi3-py310 wheel: one wheel for CPython 3.10 through 3.13.
 
-[Unreleased]: https://github.com/MukundaKatta/lshdedup/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/MukundaKatta/lshdedup/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/MukundaKatta/lshdedup/releases/tag/v0.1.1
 [0.1.0]: https://github.com/MukundaKatta/lshdedup/releases/tag/v0.1.0

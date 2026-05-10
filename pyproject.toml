@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "lshdedup"
-version = "0.1.0"
+version = "0.1.1"
 description = "MinHash + LSH near-duplicate detection for RAG corpora at index time."
 authors = [{ name = "Mukunda Katta" }]
 license = "MIT OR Apache-2.0"

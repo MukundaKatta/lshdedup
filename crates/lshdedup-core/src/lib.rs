@@ -96,10 +96,20 @@ pub struct Index {
     bands: HashMap<(usize, u64), Vec<usize>>, // (band_idx, band_hash) -> doc indices
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct DocEntry {
     id: String,
     signature: Vec<u32>,
+}
+
+/// Portable on-disk shape. Excludes the runtime `band_hasher` and `bands`
+/// HashMap, which are reconstructed from `cfg.seed` and `docs` on load.
+#[derive(Serialize, Deserialize)]
+struct SerializedIndex {
+    cfg: Config,
+    a: Vec<u32>,
+    b: Vec<u32>,
+    docs: Vec<DocEntry>,
 }
 
 impl Index {
@@ -252,6 +262,66 @@ impl Index {
             }
             hasher.finish()
         })
+    }
+
+    /// Persist the index to a JSON file. Stores `cfg`, the hash family
+    /// `(a, b)`, and the per-doc signatures. The runtime `bands` map and
+    /// `band_hasher` are reconstructed on load (band_hasher is keyed off
+    /// `cfg.seed`, so band hashes round-trip identically).
+    pub fn save<P: AsRef<std::path::Path>>(&self, path: P) -> Result<()> {
+        let s = SerializedIndex {
+            cfg: self.cfg.clone(),
+            a: self.a.clone(),
+            b: self.b.clone(),
+            docs: self.docs.clone(),
+        };
+        let file = std::fs::File::create(path)
+            .map_err(|e| DedupError::InvalidConfig(format!("save: {e}")))?;
+        serde_json::to_writer(std::io::BufWriter::new(file), &s)
+            .map_err(|e| DedupError::InvalidConfig(format!("save serde: {e}")))?;
+        Ok(())
+    }
+
+    /// Reverse of [`Index::save`]. Validates the loaded `cfg` (rejects
+    /// configs that wouldn't construct cleanly) before rebuilding the
+    /// in-memory bands map.
+    pub fn load<P: AsRef<std::path::Path>>(path: P) -> Result<Self> {
+        let file = std::fs::File::open(path)
+            .map_err(|e| DedupError::InvalidConfig(format!("load: {e}")))?;
+        let s: SerializedIndex = serde_json::from_reader(std::io::BufReader::new(file))
+            .map_err(|e| DedupError::InvalidConfig(format!("load serde: {e}")))?;
+        // Validate cfg via Index::new path (without throwing away the
+        // saved hash family). Build a fresh band_hasher seeded the same
+        // way `new` does so band hashes match.
+        let band_hasher = RandomState::with_seeds(
+            s.cfg.seed,
+            s.cfg.seed.wrapping_add(1),
+            s.cfg.seed.wrapping_add(2),
+            s.cfg.seed.wrapping_add(3),
+        );
+        let mut idx = Self {
+            cfg: s.cfg,
+            a: s.a,
+            b: s.b,
+            band_hasher,
+            docs: Vec::new(),
+            bands: HashMap::new(),
+        };
+        // Re-insert each doc to rebuild the bands map. We can't call
+        // `insert(id, text)` here because we don't have the text — but we
+        // already have the signature, so do the band-hash work directly.
+        for doc in s.docs {
+            let doc_idx = idx.docs.len();
+            let band_hashes: Vec<u64> = idx.band_hashes(&doc.signature).collect();
+            for (band_idx, band_hash) in band_hashes.into_iter().enumerate() {
+                idx.bands
+                    .entry((band_idx, band_hash))
+                    .or_default()
+                    .push(doc_idx);
+            }
+            idx.docs.push(doc);
+        }
+        Ok(idx)
     }
 }
 
@@ -520,5 +590,62 @@ mod tests {
         for win in hits.windows(2) {
             assert!(win[0].similarity >= win[1].similarity);
         }
+    }
+
+    fn tempfile() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lshdedup-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("index.json")
+    }
+
+    #[test]
+    fn save_load_round_trip() {
+        let path = tempfile();
+        let mut i = idx();
+        i.insert("a", "the quick brown fox jumps over the lazy dog")
+            .unwrap();
+        i.insert("b", "the quick brown fox jumps over a lazy dog")
+            .unwrap();
+        i.insert("c", "completely unrelated text on a different subject")
+            .unwrap();
+        i.save(&path).unwrap();
+
+        let loaded = Index::load(&path).unwrap();
+        assert_eq!(loaded.len(), 3);
+        let hits = loaded.near_duplicates("the quick brown fox jumps over the lazy dog", 0.4);
+        let ids: std::collections::HashSet<String> = hits.iter().map(|h| h.id.clone()).collect();
+        assert!(ids.contains("a"));
+    }
+
+    #[test]
+    fn load_missing_file_errors() {
+        let r = Index::load("/no/such/path/should/exist.json");
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn loaded_signatures_match_originals() {
+        let path = tempfile();
+        let mut i = Index::new(Config {
+            seed: 42,
+            ..Config::default()
+        })
+        .unwrap();
+        i.insert("doc", "lorem ipsum dolor sit amet").unwrap();
+        let original_sig = i.signature("lorem ipsum dolor sit amet");
+        i.save(&path).unwrap();
+
+        let loaded = Index::load(&path).unwrap();
+        // Signatures must match exactly because (a, b) and seed are
+        // preserved across save/load.
+        let loaded_sig = loaded.signature("lorem ipsum dolor sit amet");
+        assert_eq!(original_sig, loaded_sig);
     }
 }

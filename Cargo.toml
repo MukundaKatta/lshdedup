@@ -22,7 +22,7 @@ categories = ["algorithms", "science"]
 ahash = "0.8"
 # RNG for the (a, b) MinHash hash family. Seed is part of the public
 # config so signatures are reproducible.
-rand = { version = "0.9", features = ["std_rng"] }
+rand = { version = "0.10", features = ["std_rng"] }
 serde = { version = "1.0", features = ["derive"] }
 # JSON persistence for `Index::save` / `Index::load`.
 serde_json = "1.0"
